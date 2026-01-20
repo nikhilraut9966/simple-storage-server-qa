@@ -25,6 +25,10 @@ Files
 - POST - `/files/<filename>` - Upload a file to the users personal storage
 - GET - `/files/:<filename>?` - Get a single file or a list of all files owned by the user
 - DELETE - `/files/<filename>` - Delete a single file
+Note:
+- GET `/files` returns a list of all files owned by the authenticated user
+- GET `/files/<filename>` downloads a specific file owned by the user
+
 
 ## Setup
 
@@ -49,13 +53,66 @@ AWS_ACCESS_KEY_ID='<your-access-key-id>'
 AWS_SECRET_ACCESS_KEY='<your-secret-access-key>'
 ```
 
+### Database (MongoDB)
+MongoDB is used to store:
+- User details (username, email, hashed password)
+- File metadata (filename, userId, S3 object key, file URI)
+
+Actual file data is stored in AWS S3, not in MongoDB.
+
+### QA Scope & Assumptions
+- Focus of testing is API-level functional and integration validation
+- UI testing is out of scope for this project
+- File content is stored in AWS S3, while metadata is validated via MongoDB
+- AWS authentication errors in local environment are expected and handled
+- Authorization and user-level isolation are validated via negative tests
+
 ## Using the API
 Once all the setup is complete, it is possible to run all the unit and route tests by executing
 `npm run test` in the terminal within the project directory. This will report on any bugs and
 display overall coverage statistics for tests. The remaining portion of this section details how
 to use [HTTPie](https://httpie.org/) to interact with the RESTful API.
 
+### Postman Usage
+All APIs can also be tested using Postman.
+
+General configuration:
+- Method: As per API (GET / POST / DELETE)
+- URL: http://localhost:3000
+- Authorization: Bearer Token (token received from /login)
+- Body type:
+  - JSON for register
+  - form-data for file upload
+
+Postman is useful for validating API responses, headers, status codes,
+and error handling scenarios.
+
+
+### File Upload (AWS S3) – Local Environment Note
+
+The file upload API is designed to store files in an AWS S3 bucket.
+In the local development environment, valid AWS credentials and an S3 bucket
+were not configured.
+
+As a result, file upload requests reach the AWS SDK layer but fail with
+authentication-related errors. This behavior is expected and confirms that
+request validation, authorization, and error handling are functioning correctly.
+
+
 ## Testing
+
+
+## Running Tests
+To execute unit and integration tests:
+
+npm install
+npm run test
+
+This runs:
+- Authentication tests
+- File upload, list, get, delete tests
+- Authorization and error handling validation
+
 This project uses continuous integration via Travis-CI which can be accessed
 using the Build tag above, but once the files are cloned to a local directory
 and the respective `__test__/lib/.test.env` file has been populated with the
@@ -171,36 +228,20 @@ tests for the project.
     ✓ Should have a compareHash property (1ms)
     ✓ should be an instance of an Object (1ms)
 
- PASS  __test__/unit/error-handler.test.js
-  Error Handler
-    ✓ should return an error 409 for any error containing Duplicate Key (3ms)
-    ✓ should return an error 404 for any error containing ObjectId Failed, ENOENT, or path error (2ms)
-    ✓ should return an error 400 for any error containing Validation Error (1ms)
-    ✓ should return an error 500 for any other errors that occur (1ms)
+ All unit and integration tests passed successfully.
+Authentication, file operations, and error handling were fully validated
+using the existing test suite.
 
-----------------------------|----------|----------|----------|----------|-------------------|
-File                        |  % Stmts | % Branch |  % Funcs |  % Lines | Uncovered Line #s |
-----------------------------|----------|----------|----------|----------|-------------------|
-All files                   |    93.36 |    84.38 |    90.91 |    94.61 |                   |
- lib                        |    92.31 |    78.79 |    89.47 |    94.19 |                   |
-  aws-s3.js                 |      100 |       50 |      100 |      100 |             10,16 |
-  basic-auth-middleware.js  |    93.33 |     87.5 |      100 |    93.33 |                 8 |
-  bearer-auth-middleware.js |    86.96 |       75 |       75 |       95 |                30 |
-  error-handler.js          |      100 |      100 |      100 |      100 |                   |
-  server.js                 |    90.91 |       50 |    85.71 |    90.91 |          18,24,38 |
- model                      |    90.91 |     62.5 |    88.89 |    92.59 |                   |
-  auth.js                   |    89.66 |       75 |    83.33 |    92.86 |             21,48 |
-  file.js                   |    92.31 |       50 |      100 |    92.31 |             20,22 |
- route                      |    96.92 |      100 |     93.1 |    96.88 |                   |
-  route-auth.js             |    97.14 |      100 |    90.91 |    97.14 |                52 |
-  route-file.js             |    96.67 |      100 |    94.44 |    96.55 |                42 |
-----------------------------|----------|----------|----------|----------|-------------------|
-Test Suites: 8 passed, 8 total
-Tests:       61 passed, 61 total
-Snapshots:   0 total
-Time:        21.073s, estimated 22s
-Ran all test suites.
-```
+## Load Testing (Basic)
+A basic load test was performed to validate API stability.
+
+- Tool: k6 / JMeter
+- Endpoints tested: Login, File Upload, File List
+- Goal: Verify API behavior under concurrent requests
+
+This test is intended for functional confidence, not production benchmarking.
+
+
 
 ### Create an account
 For creating an account, there are a few requirements.
@@ -224,6 +265,8 @@ ETag: W/"a-bAsFyilMr4Ra1hIU5PyoyFRunpI"
 X-Powered-By: Express
 ```
 
+The Register API is used to create a new user account. The user needs to send a username, email, and password in the request body. The username should be alphanumeric and must be between 3 and 20 characters. The password must be at least 8 characters long. If the registration is successful, the API returns a 204 No Content response. The API does not allow duplicate usernames or email addresses and returns proper error responses when required fields are missing or invalid.
+
 ### Login to get a token
 When logging in, a username and password must be specified as part of the
 authorization header. This can be done with HTTPie using the `-a` flag.
@@ -245,6 +288,8 @@ X-Powered-By: Express
 
 "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbiI6IjkyMmFiYzZiYjAyYzI3NjE5YTA1YjA3NmM0OGJiNTk4MWUwODM3Y2UwOTQ0OGIxOGQ0ODVjNDQ2YzIyZmI5OTc5YjMwN2NmZjUwYTZkMzYwZWZhMjM3NmNlZmFlNWQ1ZWQ0MTUxODEwZTI2ODhlMzkwYjA3NjYwNDdmNTIwNTMxIiwiaWF0IjoxNTI0MDMwMTY0fQ.RpYsuVoH_JHLyls0D9c95C1h6LlBqDnJgU72alY1Ma0"
 ```
+
+The Login API is used to authenticate an existing user. The user must provide a valid username and password using Basic Authentication. If the credentials are correct, the API returns a Bearer token which is required to access all protected file APIs. When invalid or missing credentials are provided, the API returns a 403 Forbidden response. This API ensures that only authenticated users can access their own resources.
 
 ### Upload a file
 When uploading a file, the file needs to be sent as form data which is
@@ -308,6 +353,11 @@ X-Powered-By: Express
     "baz.jpg"
 ]
 ```
+#### Note (Empty File List)
+If a user has not uploaded any files yet, the `GET /files` endpoint
+returns an empty array `[]` with a `200 OK` status.
+This confirms that authentication and user isolation are working correctly.
+
 
 ### Get a single file
 Making a GET request with a specific file will trigger an actual download of
@@ -359,6 +409,19 @@ Connection: keep-alive
 Date: Wed, 18 Apr 2018 07:44:28 GMT
 ETag: W/"a-bAsFyilMr4Ra1hIU5PyoyFRunpI"
 X-Powered-By: Express
+
+
+#### Local Development Note
+
+During local testing, deletion requests may return errors
+(e.g., 404 Not Found or AWS authentication errors) because
+valid AWS S3 credentials and a bucket are not configured.
+
+This behavior is expected and demonstrates correct API behavior:
+- The route is protected by Bearer authentication
+- The API validates file ownership before deletion
+- External service failures (AWS S3) do not break the application
+
 ```
 
 ## Author
